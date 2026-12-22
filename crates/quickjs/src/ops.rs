@@ -650,7 +650,8 @@ pub fn abstract_equals(ctx: &mut Context, a: Value, b: Value) -> JsResult<bool> 
         (Value::Object(_), Value::Object(_)) => Ok(a.strict_equals(&b)),
         (Value::Object(_), Value::Undefined | Value::Null) => Ok(false),
         (Value::Undefined | Value::Null, Value::Object(_)) => Ok(false),
-        (Value::Undefined, Value::Undefined) | (Value::Null, Value::Null) => Ok(true),
+        // null 与 undefined 互相宽松相等（JS: null == undefined 为 true）
+        (Value::Undefined | Value::Null, Value::Undefined | Value::Null) => Ok(true),
         (Value::Undefined | Value::Null, _) | (_, Value::Undefined | Value::Null) => Ok(false),
         (Value::Object(_), _) => {
             let p = to_primitive(ctx, a, "default")?;

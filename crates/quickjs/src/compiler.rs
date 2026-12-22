@@ -36,13 +36,31 @@ pub fn compile_program(prog: &Program) -> Result<Rc<FuncTemplate>, JsError> {
         let __ni = c.name_idx(&f.name);
         c.emit(Op::PutVar(__ni));
     }
-    for s in &prog.body {
+    // 程序完成值（completion value）：最后一条非函数声明语句若是表达式，
+    // 返回其值（对齐原版 eval("1+1") === 2）。Stmt::Expr 正常编译会 Pop，
+    // 这里对末条表达式特殊处理：编译后直接 Return，不 Pop。
+    let last_idx = prog
+        .body
+        .iter()
+        .rposition(|s| !matches!(s, Stmt::Function(_)));
+    let mut returned_expr = false;
+    for (i, s) in prog.body.iter().enumerate() {
         if matches!(s, Stmt::Function(_)) {
             continue; // hoisted above
         }
+        if Some(i) == last_idx {
+            if let Stmt::Expr(e) = s {
+                c.compile_expr(e)?;
+                c.emit(Op::Return);
+                returned_expr = true;
+                continue;
+            }
+        }
         c.compile_stmt(s)?;
     }
-    c.emit(Op::ReturnUndef);
+    if !returned_expr {
+        c.emit(Op::ReturnUndef);
+    }
     let mut t = c.finish();
     t.is_async = prog.is_module; // module top-level supports await
     Ok(Rc::new(t))
