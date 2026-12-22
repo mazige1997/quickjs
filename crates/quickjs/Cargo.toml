@@ -1,0 +1,10 @@
+[package]
+name = "quickjs"
+description = "A JavaScript engine written in Rust, a rewrite of QuickJS"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "quickjs"
+path = "src/lib.rs"
