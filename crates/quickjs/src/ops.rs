@@ -274,19 +274,41 @@ pub fn set_value(ctx: &mut Context, base: Value, key: PropKey, value: Value) -> 
     // 数组索引写入必须落到 dense ArrayElements slot：get_prop 读索引时
     // 优先读 dense，若这里写进 props map 会被 dense 里的旧值遮蔽
     // （典型症状：a=[true]; a[0]++ 后 a[0] 仍是 true）。
+    // 同时稀疏赋值（a[4]=3 当 a=[]）需扩展 dense 并同步 length。
     if let PropKey::Str(k) = &key {
-        if let Some(idx) = k.array_index() {
-            let is_dense = {
-                let b = obj.borrow();
-                match &b.slots {
-                    Slots::ArrayElements(dense) => (idx as usize) < dense.borrow().len(),
-                    _ => false,
-                }
-            };
-            if is_dense {
+        if let Some(idx64) = k.array_index() {
+            let idx = idx64 as usize;
+            let is_array = matches!(&obj.borrow().slots, Slots::ArrayElements(_));
+            if is_array && idx < 100000 {
                 let b = obj.borrow();
                 if let Slots::ArrayElements(dense) = &b.slots {
-                    dense.borrow_mut()[idx as usize] = Some(value);
+                    let need_grow = idx >= dense.borrow().len();
+                    // 不可扩展对象不能新增索引属性（Object.preventExtensions/seal/freeze）
+                    if need_grow && !b.extensible {
+                        drop(b);
+                        return Err(ctx.type_error("Cannot add property, object is not extensible"));
+                    }
+                    {
+                        let mut d = dense.borrow_mut();
+                        while d.len() <= idx {
+                            d.push(None);
+                        }
+                        d[idx] = Some(value);
+                    }
+                    drop(b);
+                    // 同步 length 属性（array_length 从 props 读）
+                    let new_len = {
+                        let b = obj.borrow();
+                        if let Slots::ArrayElements(dense) = &b.slots {
+                            dense.borrow().len()
+                        } else {
+                            0
+                        }
+                    };
+                    obj.borrow_mut().props.set(
+                        PropKey::from_str("length"),
+                        Prop::data(Value::int(new_len as i64), true, false, false),
+                    );
                     return Ok(());
                 }
             }
