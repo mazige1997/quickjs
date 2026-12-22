@@ -253,6 +253,39 @@ fn suite(name: &str, fixture: &str, cases: &[&str]) -> (usize, usize) {
 /// 诊断用：逐个顶层函数块做「语法可解析性」探测，精确定位哪个函数块
 /// 触发解析错误（整文件加载时错误行号会漂移，难以定位）。
 /// 只 eval 函数定义（不调用），因此不依赖 helper。
+/// 决定性诊断：精确定位「参数传递 / arguments.length / typeof」问题。
+#[test]
+fn arg_probe() {
+    println!("\n===== 参数传递探测 =====");
+    let probes: Vec<(&str, &str)> = vec![
+        ("literal typeof", "typeof(3)"),
+        ("typeof var", "var x = 3; typeof(x)"),
+        ("Function typeof", "function g(a){return typeof(a)}; g(3)"),
+        ("1 arg return", "function f(a){return a}; f(3)"),
+        ("3 arg return", "function f(a,b,c){return a+\"|\"+b+\"|\"+c}; f(1,2,3)"),
+        ("arguments.length 3", "function f(){return arguments.length}; f(1,2,3)"),
+        ("arguments index", "function f(){return arguments[1]}; f(1,2,3)"),
+        ("get_full_type-like", "function t(o){var ty=typeof(o); if(ty==='object'){return 'obj'} return ty}; t(3)"),
+        ("nested call", "function inner(o){return typeof(o)}; function outer(a){return inner(a)}; outer(3)"),
+        ("assert-like", "function asrt(actual,expected,msg){if(arguments.length==1)expected=true; return actual+'|'+expected}; asrt(3,7,'m')"),
+    ];
+    for (label, code) in probes {
+        let mut ctx = Context::new();
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ctx.eval(code)));
+        match r {
+            Ok(Ok(v)) => {
+                let s = match &v {
+                    Value::String(s) => s.to_string_lossy(),
+                    other => format!("{:?}", other),
+                };
+                println!("  {} => {}", label, s);
+            }
+            Ok(Err(e)) => println!("  {} => ERR {}", label, describe_error(&e)),
+            Err(_) => println!("  {} => PANIC", label),
+        }
+    }
+}
+
 #[test]
 fn syntax_probe() {
     // 最小字面量探测：定位数字/运算符解析 bug
