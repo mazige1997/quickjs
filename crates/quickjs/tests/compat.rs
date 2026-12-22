@@ -281,6 +281,17 @@ fn arg_probe() {
         ("preinc var", "(function(){var a=1; var r=++a; return r+','+a})()"),
         ("postinc prop bool", "(function(){var a={x:true}; var r=a.x++; return r+','+a.x})()"),
         ("postinc elem bool", "(function(){var a=[true]; var r=a[0]++; return r+','+a[0]})()"),
+        ("eq NumberObj==1", "(function(){return new Number(1)==1})()"),
+        ("eq 2==NumberObj", "(function(){return 2==new Number(2)})()"),
+        ("eq StringObj==str", "(function(){return new String('abc')=='abc'})()"),
+        ("ne obj!=str", "(function(){return {}!='abc'})()"),
+        ("valueOf NumberObj", "(function(){return (new Number(5)).valueOf()})()"),
+        ("toPrimitive NumberObj", "(function(){return (new Number(5))+0})()"),
+        ("array push len", "(function(){var a=[]; a.push(1,2,3); return a.length})()"),
+        ("array splice", "(function(){var a=[1,2,3]; return a.splice(1,1)+'|'+a.length})()"),
+        ("array slice", "(function(){var a=[1,2,3]; return a.slice(1).join(',')})()"),
+        ("array concat", "(function(){return [1,2].concat([3,4]).join(',')})()"),
+        ("eval return", "(function(){return eval('1+1')})()"),
     ];
     for (label, code) in probes {
         let mut ctx = Context::new();
