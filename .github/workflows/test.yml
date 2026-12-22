@@ -1,0 +1,37 @@
+name: QuickJS 兼容度测试
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quickjs-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compat:
+    name: 官方测试集兼容度（仅报告）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-quickjs-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-quickjs-cargo-
+      # compat 只打印每个官方用例的 PASS/FAIL/SKIP 与汇总，不 assert 失败；
+      # 目的是持续产出「与原版差距清单」。--nocapture 让 println! 进入日志。
+      - name: cargo test -- --nocapture
+        run: cargo test -p quickjs --test compat -- --nocapture --test-threads=1
+        continue-on-error: true
+      - name: cargo check（全量，含警告）
+        run: cargo check -p quickjs --tests
