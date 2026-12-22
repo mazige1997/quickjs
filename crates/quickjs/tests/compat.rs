@@ -262,7 +262,7 @@ fn arg_probe() {
         ("typeof var", "var x = 3; typeof(x)"),
         ("Function typeof", "function g(a){return typeof(a)}; g(3)"),
         ("1 arg return", "function f(a){return a}; f(3)"),
-        ("3 arg return", "function f(a,b,c){return a+\"|\"+b+\"|\"+c}; f(1,2,3)"),
+        ("3 arg return", "function f(a,b,c){return a+'|'+b+'|'+c}; f(1,2,3)"),
         ("arguments.length 3", "function f(){return arguments.length}; f(1,2,3)"),
         ("arguments index", "function f(){return arguments[1]}; f(1,2,3)"),
         ("get_full_type-like", "function t(o){var ty=typeof(o); if(ty==='object'){return 'obj'} return ty}; t(3)"),
@@ -273,7 +273,7 @@ fn arg_probe() {
         let mut ctx = Context::new();
         // 引擎的 Stmt::Expr 会 Pop 掉表达式值，eval 不返回最后表达式结果；
         // 因此用 globalThis.__r 承接，再用 get_prop 读取真实值。
-        let wrapped = format!("globalThis.__r = ({});", code);
+        let wrapped = format!("globalThis.__r = (function(){{ {} }})();", code);
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ctx.eval(&wrapped)));
         match r {
             Ok(Ok(_)) => {
