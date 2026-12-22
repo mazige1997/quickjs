@@ -1760,8 +1760,16 @@ impl FnCompiler {
                 match op {
                     UnaryOp::Typeof => {
                         if let Expr::Ident(name) = &**target {
-                            let __ni = self.name_idx(name);
-        self.emit(Op::TypeofVar(__ni));
+                            // 局部变量（参数/未被闭包捕获的 var）存在 slot 里，
+                            // 不在 env vars 中；TypeofVar 只查 env，会误报 undefined。
+                            // 优先走 GetLocal(slot) + Typeof，与 Ident 读取路径一致。
+                            if let Some(slot) = self.resolve_slot(name) {
+                                self.emit(Op::GetLocal(slot));
+                                self.emit(Op::Typeof);
+                            } else {
+                                let __ni = self.name_idx(name);
+                                self.emit(Op::TypeofVar(__ni));
+                            }
                         } else {
                             self.compile_expr(target)?;
                             self.emit(Op::Typeof);
