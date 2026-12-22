@@ -292,6 +292,12 @@ fn arg_probe() {
         ("array slice", "(function(){var a=[1,2,3]; return a.slice(1).join(',')})()"),
         ("array concat", "(function(){return [1,2].concat([3,4]).join(',')})()"),
         ("eval return", "(function(){return eval('1+1')})()"),
+        ("eval nosemi", "(function(){return eval('1+1')})()"),
+        ("eval semi", "(function(){return eval('1+1;')})()"),
+        ("eval var+expr", "(function(){return eval('var m=2; m;')})()"),
+        ("eval if", "(function(){return eval('if(1) 2; else 3;')})()"),
+        ("eval expr stmt", "(function(){return eval('2;')})()"),
+        ("eval multi stmt", "(function(){return eval('1;2;3')})()"),
     ];
     for (label, code) in probes {
         let mut ctx = Context::new();
