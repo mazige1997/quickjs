@@ -271,6 +271,27 @@ pub fn set_value(ctx: &mut Context, base: Value, key: PropKey, value: Value) -> 
         Value::Object(o) => o,
         _ => to_object(ctx, base)?,
     };
+    // 数组索引写入必须落到 dense ArrayElements slot：get_prop 读索引时
+    // 优先读 dense，若这里写进 props map 会被 dense 里的旧值遮蔽
+    // （典型症状：a=[true]; a[0]++ 后 a[0] 仍是 true）。
+    if let PropKey::Str(k) = &key {
+        if let Some(idx) = k.array_index() {
+            let is_dense = {
+                let b = obj.borrow();
+                match &b.slots {
+                    Slots::ArrayElements(dense) => (idx as usize) < dense.borrow().len(),
+                    _ => false,
+                }
+            };
+            if is_dense {
+                let b = obj.borrow();
+                if let Slots::ArrayElements(dense) = &b.slots {
+                    dense.borrow_mut()[idx as usize] = Some(value);
+                    return Ok(());
+                }
+            }
+        }
+    }
     // find setter on chain
     let mut cur = Some(obj.clone());
     while let Some(o) = cur {
