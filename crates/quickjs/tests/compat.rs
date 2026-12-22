@@ -271,9 +271,16 @@ fn arg_probe() {
     ];
     for (label, code) in probes {
         let mut ctx = Context::new();
-        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ctx.eval(code)));
+        // 引擎的 Stmt::Expr 会 Pop 掉表达式值，eval 不返回最后表达式结果；
+        // 因此用 globalThis.__r 承接，再用 get_prop 读取真实值。
+        let wrapped = format!("globalThis.__r = ({});", code);
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ctx.eval(&wrapped)));
         match r {
-            Ok(Ok(v)) => {
+            Ok(Ok(_)) => {
+                let g = ctx.global.clone();
+                let v = quickjs::ops::get_prop(
+                    &mut ctx, &g, &PropKey::from_str("__r"),
+                ).unwrap_or(Value::Undefined);
                 let s = match &v {
                     Value::String(s) => s.to_string_lossy(),
                     other => format!("{:?}", other),
