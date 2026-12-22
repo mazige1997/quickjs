@@ -610,7 +610,10 @@ pub fn ushr(ctx: &mut Context, a: Value, b: Value) -> JsResult<Value> {
 /// Abstract equality (==).
 pub fn abstract_equals(ctx: &mut Context, a: Value, b: Value) -> JsResult<bool> {
     match (&a, &b) {
-        (Value::Number(x), Value::Number(y)) => Ok(x == y || (x.is_nan() || y.is_nan()) == false),
+        // 数字相等直接用 `==`：NaN 与任何值（含自身）都不等，符合 JS 语义。
+        // 旧代码 `x == y || (x.is_nan() || y.is_nan()) == false` 因运算符优先级
+        // 变成 `x == y || !(NaN)`，非 NaN 时恒为 true，导致 3 == 1 也返回 true。
+        (Value::Number(x), Value::Number(y)) => Ok(x == y),
         (Value::String(x), Value::String(y)) => Ok(x.strict_equals(y)),
         (Value::Bool(x), _) => abstract_equals(ctx, Value::Number(if *x { 1.0 } else { 0.0 }), b),
         (_, Value::Bool(y)) => abstract_equals(ctx, a, Value::Number(if *y { 1.0 } else { 0.0 })),
