@@ -5,6 +5,57 @@ use crate::realm::Context;
 use crate::value::*;
 use std::rc::Rc;
 
+
+/// 把属性槽转成 JS descriptor 对象（getOwnPropertyDescriptor 用）。
+fn prop_to_descriptor(ctx: &mut Context, p: &Prop) -> Value {
+    let o = ctx.new_array(vec![]);
+    if p.is_accessor() {
+        o.borrow_mut().props.set(
+            PropKey::from_str("get"),
+            Prop::data(p.get.clone().unwrap_or(Value::Undefined), true, true, true),
+        );
+        o.borrow_mut().props.set(
+            PropKey::from_str("set"),
+            Prop::data(p.set.clone().unwrap_or(Value::Undefined), true, true, true),
+        );
+        o.borrow_mut().props.set(
+            PropKey::from_str("enumerable"),
+            Prop::data(Value::Bool(p.enumerable), true, true, true),
+        );
+        o.borrow_mut().props.set(
+            PropKey::from_str("configurable"),
+            Prop::data(Value::Bool(p.configurable), true, true, true),
+        );
+    } else {
+        o.borrow_mut().props.set(
+            PropKey::from_str("value"),
+            Prop::data(p.value.clone(), true, true, true),
+        );
+        o.borrow_mut().props.set(
+            PropKey::from_str("writable"),
+            Prop::data(Value::Bool(p.writable), true, true, true),
+        );
+        o.borrow_mut().props.set(
+            PropKey::from_str("enumerable"),
+            Prop::data(Value::Bool(p.enumerable), true, true, true),
+        );
+        o.borrow_mut().props.set(
+            PropKey::from_str("configurable"),
+            Prop::data(Value::Bool(p.configurable), true, true, true),
+        );
+    }
+    Value::Object(o)
+}
+
+/// 从参数取 Object，非对象用 ToObject 包装；null/undefined 返回 None。
+fn arg_object(ctx: &mut Context, v: &Value) -> Option<Obj> {
+    match v {
+        Value::Object(o) => Some(o.clone()),
+        Value::Undefined | Value::Null => None,
+        other => Some(crate::ops::to_object(ctx, other.clone()).ok()?),
+    }
+}
+
 pub fn install(ctx: &mut Context, object_proto: &Obj) {
     let proto = object_proto.clone();
 
@@ -341,6 +392,148 @@ pub fn install(ctx: &mut Context, object_proto: &Obj) {
     ctor_obj.borrow_mut().props.set(
         PropKey::from_str("isFrozen"),
         Prop::data(is_frozen_fn, true, false, true),
+    );
+
+    // Object.preventExtensions(O) -> O
+    let prevent_ext_fn = ctx.new_native_fn("preventExtensions", 1, Rc::new(
+        |ctx: &mut Context, _this: Value, args: Vec<Value>| {
+            let v = args.first().cloned().unwrap_or(Value::Undefined);
+            if let Some(o) = arg_object(ctx, &v) {
+                o.borrow_mut().extensible = false;
+            }
+            Ok(v)
+        },
+    ));
+    ctor_obj.borrow_mut().props.set(
+        PropKey::from_str("preventExtensions"),
+        Prop::data(prevent_ext_fn, true, false, true),
+    );
+
+    // Object.isExtensible(O) -> boolean
+    let is_ext_fn = ctx.new_native_fn("isExtensible", 1, Rc::new(
+        |ctx: &mut Context, _this: Value, args: Vec<Value>| {
+            let v = args.first().cloned().unwrap_or(Value::Undefined);
+            let ext = match arg_object(ctx, &v) {
+                Some(o) => o.borrow().extensible,
+                None => false,
+            };
+            Ok(Value::Bool(ext))
+        },
+    ));
+    ctor_obj.borrow_mut().props.set(
+        PropKey::from_str("isExtensible"),
+        Prop::data(is_ext_fn, true, false, true),
+    );
+
+    // Object.seal(O) -> O（extensible=false 且所有属性 configurable=false）
+    let seal_fn = ctx.new_native_fn("seal", 1, Rc::new(
+        |ctx: &mut Context, _this: Value, args: Vec<Value>| {
+            let v = args.first().cloned().unwrap_or(Value::Undefined);
+            if let Some(o) = arg_object(ctx, &v) {
+                let mut b = o.borrow_mut();
+                b.extensible = false;
+                let keys: Vec<PropKey> = b.props.keys();
+                for k in keys {
+                    if let Some(prop) = b.props.get_mut(&k) {
+                        prop.configurable = false;
+                    }
+                }
+                // dense 数组元素也是属性，但数组元素的 configurable 由结构决定，
+                // 这里只置 extensible=false（isSealed 对 dense 元素视为不可配置）。
+            }
+            Ok(v)
+        },
+    ));
+    ctor_obj.borrow_mut().props.set(
+        PropKey::from_str("seal"),
+        Prop::data(seal_fn, true, false, true),
+    );
+
+    // Object.isSealed(O) -> boolean
+    let is_sealed_fn = ctx.new_native_fn("isSealed", 1, Rc::new(
+        |ctx: &mut Context, _this: Value, args: Vec<Value>| {
+            let v = args.first().cloned().unwrap_or(Value::Undefined);
+            let sealed = match arg_object(ctx, &v) {
+                Some(o) => {
+                    let b = o.borrow();
+                    !b.extensible && b.props.iter().all(|(_, prop)| !prop.configurable)
+                }
+                None => true,
+            };
+            Ok(Value::Bool(sealed))
+        },
+    ));
+    ctor_obj.borrow_mut().props.set(
+        PropKey::from_str("isSealed"),
+        Prop::data(is_sealed_fn, true, false, true),
+    );
+
+    // Object.getOwnPropertyDescriptor(O, prop) -> descriptor | undefined
+    let get_own_desc_fn = ctx.new_native_fn("getOwnPropertyDescriptor", 2, Rc::new(
+        |ctx: &mut Context, _this: Value, args: Vec<Value>| {
+            let v = args.first().cloned().unwrap_or(Value::Undefined);
+            let key_val = args.get(1).cloned().unwrap_or(Value::Undefined);
+            let o = match arg_object(ctx, &v) {
+                Some(o) => o,
+                None => return Ok(Value::Undefined),
+            };
+            let key = match crate::ops::to_property_key(ctx, key_val) {
+                Ok(k) => k,
+                Err(_) => return Ok(Value::Undefined),
+            };
+            // dense 数组元素
+            if let PropKey::Str(k) = &key {
+                if let Some(idx) = k.array_index() {
+                    let b = o.borrow();
+                    if let Slots::ArrayElements(dense) = &b.slots {
+                        let d = dense.borrow();
+                        if (idx as usize) < d.len() {
+                            if let Some(val) = d[idx as usize].clone() {
+                                let fake = Prop::data(val, true, true, true);
+                                return Ok(prop_to_descriptor(ctx, &fake));
+                            }
+                        }
+                    }
+                }
+            }
+            let prop = o.borrow().props.get(&key).cloned();
+            match prop {
+                Some(prop) => Ok(prop_to_descriptor(ctx, &prop)),
+                None => Ok(Value::Undefined),
+            }
+        },
+    ));
+    ctor_obj.borrow_mut().props.set(
+        PropKey::from_str("getOwnPropertyDescriptor"),
+        Prop::data(get_own_desc_fn, true, false, true),
+    );
+
+    // Object.getOwnPropertyDescriptors(O) -> { key: descriptor, ... }
+    let get_own_descs_fn = ctx.new_native_fn("getOwnPropertyDescriptors", 1, Rc::new(
+        |ctx: &mut Context, _this: Value, args: Vec<Value>| {
+            let v = args.first().cloned().unwrap_or(Value::Undefined);
+            let o = match arg_object(ctx, &v) {
+                Some(o) => o,
+                None => return Ok(Value::Undefined),
+            };
+            let out = ctx.new_array(vec![]);
+            let keys: Vec<PropKey> = o.borrow().props.keys();
+            for k in keys {
+                if let Some(prop) = o.borrow().props.get(&k).cloned() {
+                    let desc = prop_to_descriptor(ctx, &prop);
+                    let name = k.to_js_string();
+                    out.borrow_mut().props.set(
+                        PropKey::Str(name),
+                        Prop::data(desc, true, true, true),
+                    );
+                }
+            }
+            Ok(Value::Object(out))
+        },
+    ));
+    ctor_obj.borrow_mut().props.set(
+        PropKey::from_str("getOwnPropertyDescriptors"),
+        Prop::data(get_own_descs_fn, true, false, true),
     );
 
     let is_fn = ctx.new_native_fn("is", 2, Rc::new(

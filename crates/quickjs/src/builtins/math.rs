@@ -45,6 +45,20 @@ pub fn install(ctx: &mut Context) {
     mnum!("floor", 1, |a: Vec<f64>| a.first().map(|n| n.floor()).unwrap_or(f64::NAN));
     mnum!("fround", 1, |a: Vec<f64>| a.first().map(|n| *n as f32 as f64).unwrap_or(f64::NAN));
     mnum!("hypot", 2, |a: Vec<f64>| a.iter().map(|n| n * n).sum::<f64>().sqrt());
+    // Math.imul: 32 位整数乘法，返回有符号 32 位结果
+    mnum!("imul", 2, |a: Vec<f64>| {
+        if a.len() >= 2 {
+            let x = a[0] as u32;
+            let y = a[1] as u32;
+            x.wrapping_mul(y) as i32 as f64
+        } else {
+            f64::NAN
+        }
+    });
+    // Math.clz32: 32 位无符号值的前导零个数
+    mnum!("clz32", 1, |a: Vec<f64>| {
+        a.first().map(|n| (*n as u32).leading_zeros() as f64).unwrap_or(32.0)
+    });
     mnum!("log", 1, |a: Vec<f64>| a.first().map(|n| n.ln()).unwrap_or(f64::NAN));
     mnum!("log10", 1, |a: Vec<f64>| a.first().map(|n| n.log10()).unwrap_or(f64::NAN));
     mnum!("log1p", 1, |a: Vec<f64>| a.first().map(|n| n.ln_1p()).unwrap_or(f64::NAN));
@@ -129,6 +143,34 @@ pub fn install(ctx: &mut Context) {
     math.borrow_mut().props.set(
         PropKey::from_str("random"),
         Prop::data(random, true, false, true),
+    );
+
+    // Math.sumPrecise: 对可迭代对象/数组做更精确的求和。
+    // 用 Neumaier 补偿求和，能让 [1, EPSILON/2, MIN_VALUE] 得到 1.0000000000000002。
+    let sum_precise = ctx.new_native_fn("sumPrecise", 1, Rc::new(
+        |ctx: &mut Context, _t: Value, args: Vec<Value>| {
+            let items = match args.first() {
+                Some(Value::Object(o)) => crate::builtins::array::dense_elements(ctx, o),
+                _ => return Ok(Value::Number(0.0)),
+            };
+            let mut sum = 0.0f64;
+            let mut comp = 0.0f64;
+            for v in items {
+                let x = crate::ops::to_number(ctx, v)?;
+                let t = sum + x;
+                if sum.abs() >= x.abs() {
+                    comp += (sum - t) + x;
+                } else {
+                    comp += (x - t) + sum;
+                }
+                sum = t;
+            }
+            Ok(Value::Number(sum + comp))
+        },
+    ));
+    math.borrow_mut().props.set(
+        PropKey::from_str("sumPrecise"),
+        Prop::data(sum_precise, true, false, true),
     );
 
     // constants

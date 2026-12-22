@@ -235,5 +235,95 @@ pub mod reflect {
             };
             ctx.call_value(f, this_arg, call_args)
         });
+
+        // Reflect.defineProperty(target, key, desc) -> boolean
+        rmethod!(ctx, r, "defineProperty", 3, |ctx: &mut Context, _t: Value, args: Vec<Value>| {
+            let target = match args.first() {
+                Some(Value::Object(o)) => o.clone(),
+                _ => return Ok(Value::Bool(false)),
+            };
+            let key = match crate::ops::to_property_key(ctx, args.get(1).cloned().unwrap_or(Value::Undefined)) {
+                Ok(k) => k,
+                Err(_) => return Ok(Value::Bool(false)),
+            };
+            let desc = match args.get(2) {
+                Some(Value::Object(d)) => d.clone(),
+                _ => return Ok(Value::Bool(false)),
+            };
+            let get = crate::ops::get_prop(ctx, &desc, &PropKey::from_str("get"))?;
+            let set = crate::ops::get_prop(ctx, &desc, &PropKey::from_str("set"))?;
+            let value = crate::ops::get_prop(ctx, &desc, &PropKey::from_str("value"))?;
+            let writable = crate::ops::get_prop(ctx, &desc, &PropKey::from_str("writable"))?;
+            let enumerable = crate::ops::get_prop(ctx, &desc, &PropKey::from_str("enumerable"))?;
+            let configurable = crate::ops::get_prop(ctx, &desc, &PropKey::from_str("configurable"))?;
+            let prop = if get.is_callable() || set.is_callable() {
+                Prop {
+                    value: Value::Undefined,
+                    get: if get.is_callable() { Some(get) } else { None },
+                    set: if set.is_callable() { Some(set) } else { None },
+                    writable: false,
+                    enumerable: enumerable.to_boolean(),
+                    configurable: configurable.to_boolean(),
+                }
+            } else {
+                Prop::data(value, writable.to_boolean(), enumerable.to_boolean(), configurable.to_boolean())
+            };
+            target.borrow_mut().props.set(key, prop);
+            Ok(Value::Bool(true))
+        });
+
+        // Reflect.getOwnPropertyDescriptor(target, key) -> descriptor | undefined
+        rmethod!(ctx, r, "getOwnPropertyDescriptor", 2, |ctx: &mut Context, _t: Value, args: Vec<Value>| {
+            let target = match args.first() {
+                Some(Value::Object(o)) => o.clone(),
+                _ => return Ok(Value::Undefined),
+            };
+            let key = match crate::ops::to_property_key(ctx, args.get(1).cloned().unwrap_or(Value::Undefined)) {
+                Ok(k) => k,
+                Err(_) => return Ok(Value::Undefined),
+            };
+            let prop = target.borrow().props.get(&key).cloned();
+            match prop {
+                Some(p) => {
+                    let d = ctx.new_array(vec![]);
+                    if p.is_accessor() {
+                        d.borrow_mut().props.set(PropKey::from_str("get"), Prop::data(p.get.clone().unwrap_or(Value::Undefined), true, true, true));
+                        d.borrow_mut().props.set(PropKey::from_str("set"), Prop::data(p.set.clone().unwrap_or(Value::Undefined), true, true, true));
+                    } else {
+                        d.borrow_mut().props.set(PropKey::from_str("value"), Prop::data(p.value.clone(), true, true, true));
+                        d.borrow_mut().props.set(PropKey::from_str("writable"), Prop::data(Value::Bool(p.writable), true, true, true));
+                    }
+                    d.borrow_mut().props.set(PropKey::from_str("enumerable"), Prop::data(Value::Bool(p.enumerable), true, true, true));
+                    d.borrow_mut().props.set(PropKey::from_str("configurable"), Prop::data(Value::Bool(p.configurable), true, true, true));
+                    Ok(Value::Object(d))
+                }
+                None => Ok(Value::Undefined),
+            }
+        });
+
+        // Reflect.getPrototypeOf(target)
+        rmethod!(ctx, r, "getPrototypeOf", 1, |ctx: &mut Context, _t: Value, args: Vec<Value>| {
+            let target = match args.first() {
+                Some(Value::Object(o)) => o.clone(),
+                _ => return Err(ctx.type_error("Reflect.getPrototypeOf called on non-object")),
+            };
+            let proto = target.borrow().prototype.clone();
+            Ok(proto.map(Value::Object).unwrap_or(Value::Null))
+        });
+
+        // Reflect.setPrototypeOf(target, proto) -> boolean
+        rmethod!(ctx, r, "setPrototypeOf", 2, |ctx: &mut Context, _t: Value, args: Vec<Value>| {
+            let target = match args.first() {
+                Some(Value::Object(o)) => o.clone(),
+                _ => return Ok(Value::Bool(false)),
+            };
+            let proto = match args.get(1) {
+                Some(Value::Object(o)) => Some(o.clone()),
+                Some(Value::Null) | None => None,
+                _ => return Ok(Value::Bool(false)),
+            };
+            target.borrow_mut().prototype = proto;
+            Ok(Value::Bool(true))
+        });
     }
 }
