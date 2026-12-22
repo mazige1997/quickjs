@@ -268,6 +268,19 @@ fn arg_probe() {
         ("get_full_type-like", "(function(){function t(o){var ty=typeof(o); if(ty==='object'){return 'obj'} return ty} return t(3)})()"),
         ("nested call", "(function(){function inner(o){return typeof(o)} function outer(a){return inner(a)} return outer(3)})()"),
         ("assert-like", "(function(){function asrt(actual,expected,msg){if(arguments.length==1)expected=true; return actual+'|'+expected} return asrt(3,7,'m')})()"),
+        ("eq 3==1", "(function(){return 3==1})()"),
+        ("eq 1==1", "(function(){return 1==1})()"),
+        ("eq true==1", "(function(){return true==1})()"),
+        ("eq empty==0", "(function(){return ''==0})()"),
+        ("eq str123==123", "(function(){return '123'==123})()"),
+        ("strict 1===1", "(function(){return 1===1})()"),
+        ("strict 1===2", "(function(){return 1===2})()"),
+        ("logic true&&true", "(function(){return true&&true})()"),
+        ("logic 1===1&&2===2", "(function(){return 1===1&&2===2})()"),
+        ("postinc var", "(function(){var a=1; var r=a++; return r+','+a})()"),
+        ("preinc var", "(function(){var a=1; var r=++a; return r+','+a})()"),
+        ("postinc prop bool", "(function(){var a={x:true}; var r=a.x++; return r+','+a.x})()"),
+        ("postinc elem bool", "(function(){var a=[true]; var r=a[0]++; return r+','+a[0]})()"),
     ];
     for (label, code) in probes {
         let mut ctx = Context::new();
