@@ -259,21 +259,21 @@ fn arg_probe() {
     println!("\n===== 参数传递探测 =====");
     let probes: Vec<(&str, &str)> = vec![
         ("literal typeof", "typeof(3)"),
-        ("typeof var", "var x = 3; typeof(x)"),
-        ("Function typeof", "function g(a){return typeof(a)}; g(3)"),
-        ("1 arg return", "function f(a){return a}; f(3)"),
-        ("3 arg return", "function f(a,b,c){return a+'|'+b+'|'+c}; f(1,2,3)"),
-        ("arguments.length 3", "function f(){return arguments.length}; f(1,2,3)"),
-        ("arguments index", "function f(){return arguments[1]}; f(1,2,3)"),
-        ("get_full_type-like", "function t(o){var ty=typeof(o); if(ty==='object'){return 'obj'} return ty}; t(3)"),
-        ("nested call", "function inner(o){return typeof(o)}; function outer(a){return inner(a)}; outer(3)"),
-        ("assert-like", "function asrt(actual,expected,msg){if(arguments.length==1)expected=true; return actual+'|'+expected}; asrt(3,7,'m')"),
+        ("typeof var", "(function(){var x=3; return typeof(x)})()"),
+        ("Function typeof", "(function(){function g(a){return typeof(a)} return g(3)})()"),
+        ("1 arg return", "(function(){function f(a){return a} return f(3)})()"),
+        ("3 arg return", "(function(){function f(a,b,c){return a+'|'+b+'|'+c} return f(1,2,3)})()"),
+        ("arguments.length 3", "(function(){function f(){return arguments.length} return f(1,2,3)})()"),
+        ("arguments index", "(function(){function f(){return arguments[1]} return f(1,2,3)})()"),
+        ("get_full_type-like", "(function(){function t(o){var ty=typeof(o); if(ty==='object'){return 'obj'} return ty} return t(3)})()"),
+        ("nested call", "(function(){function inner(o){return typeof(o)} function outer(a){return inner(a)} return outer(3)})()"),
+        ("assert-like", "(function(){function asrt(actual,expected,msg){if(arguments.length==1)expected=true; return actual+'|'+expected} return asrt(3,7,'m')})()"),
     ];
     for (label, code) in probes {
         let mut ctx = Context::new();
         // 引擎的 Stmt::Expr 会 Pop 掉表达式值，eval 不返回最后表达式结果；
         // 因此用 globalThis.__r 承接，再用 get_prop 读取真实值。
-        let wrapped = format!("globalThis.__r = (function(){{ {} }})();", code);
+        let wrapped = format!("globalThis.__r = {};", code);
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ctx.eval(&wrapped)));
         match r {
             Ok(Ok(_)) => {
