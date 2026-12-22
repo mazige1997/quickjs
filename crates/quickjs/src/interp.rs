@@ -867,7 +867,9 @@ fn dispatch(ctx: &mut Context, frame: &mut Frame, op: Op) -> Action {
             frame.stack.swap(n - 1, n - 2);
         }
         Op::Pop => {
-            pop!(frame);
+            // for...of 的 break 路径跳到循环出口后，栈上可能没有值可 Pop
+            // （正常路径有 value，break 路径没有）。栈空时 no-op，避免 underflow panic。
+            frame.stack.pop();
         }
         Op::GetVar(i) => match get_var(ctx, frame, i) {
             Ok(v) => frame.stack.push(v),
